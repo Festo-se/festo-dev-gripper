@@ -21,11 +21,11 @@ class ConfigValidationError(ValueError):
 
 class GripperConfigAdapter:
     """
-    Translate between old Python dict format and new spec 3.0 JSON schema.
+    Translate between old Python dict format and new spec 4.0 JSON schema.
 
     Handles both formats transparently:
     - Old format: Python dict (legacy test_config.py)
-    - New format: Spec 3.0 JSON with component_spec_version 2.0
+    - New format: Spec 4.0 JSON with component_spec_version 3.0
 
     Adapter detects format at load time and translates new → old field names
     internally, so old code sees identical dict structure. Deprecation warnings
@@ -33,8 +33,8 @@ class GripperConfigAdapter:
     """
 
     OLD_FORMAT_VERSION = "1.0"
-    NEW_FORMAT_VERSION = "3.0"
-    COMPONENT_SPEC_VERSION = "2.0"
+    NEW_FORMAT_VERSION = "4.0"
+    COMPONENT_SPEC_VERSION = "3.0"
 
     def __init__(self, config: Union[Dict[str, Any], str, Path], component_name: str | None = None) -> None:
         """
@@ -59,11 +59,11 @@ class GripperConfigAdapter:
         logger.debug("Detected gripper config schema: new=%s", self.is_new_schema)
 
         if self.is_new_schema:
-            self._validate_spec_3_0()
-            self.config = self._translate_spec_3_0_to_legacy()
-            logger.info("Translated spec 3.0 gripper config to legacy format")
+            self._validate_spec_4_0()
+            self.config = self._translate_spec_4_0_to_legacy()
+            logger.info("Translated spec 4.0 gripper config to legacy format")
             logger.warning(
-                "Spec 3.0 config detected. Migration path available: See docs/MIGRATION.md for upgrade guide."
+                "Spec 4.0 config detected. Migration path available: See docs/MIGRATION.md for upgrade guide."
             )
         else:
             self._validate_legacy()
@@ -91,7 +91,7 @@ class GripperConfigAdapter:
             raise ConfigValidationError(f"Invalid JSON in {path}: {e}") from e
 
     def _detect_schema_version(self) -> bool:
-        """Detect if config is new spec 3.0 (True) or old format (False)."""
+        """Detect if config is new spec 4.0 (True) or old format (False)."""
         # New schema has spec_version key at top level
         detected = "spec_version" in self.raw_config
         logger.debug("Gripper config schema detection completed: new_schema=%s", detected)
@@ -127,13 +127,13 @@ class GripperConfigAdapter:
             raise ConfigValidationError(f"release channel must be int, got {type(release).__name__}")
         logger.debug("Legacy gripper config validation completed")
 
-    def _validate_spec_3_0(self) -> None:
-        """Validate spec 3.0 schema structure."""
-        logger.debug("Spec 3.0 gripper config validation started")
+    def _validate_spec_4_0(self) -> None:
+        """Validate spec 4.0 schema structure."""
+        logger.debug("Spec 4.0 gripper config validation started")
         required_top_level = ("spec_version", "component_config")
         for field in required_top_level:
             if field not in self.raw_config:
-                logger.error("Spec 3.0 gripper config missing top-level field: field=%s", field)
+                logger.error("Spec 4.0 gripper config missing top-level field: field=%s", field)
                 raise ConfigValidationError(f"Missing required top-level field: {field}")
 
         if self.raw_config["spec_version"] != self.NEW_FORMAT_VERSION:
@@ -145,13 +145,13 @@ class GripperConfigAdapter:
         # Validate component structure
         components = self._get_nested(self.raw_config, ("component_config", "components"))
         if not isinstance(components, dict):
-            logger.error("Spec 3.0 gripper components are not a dict")
+            logger.error("Spec 4.0 gripper components are not a dict")
             raise ConfigValidationError("component_config.components must be a dict")
 
         gripper_config = self._select_gripper_component(components)
 
         if not gripper_config:
-            logger.error("Spec 3.0 gripper component not found")
+            logger.error("Spec 4.0 gripper component not found")
             raise ConfigValidationError("No component with component_class='gripper' found")
 
         # Validate required gripper fields
@@ -161,14 +161,20 @@ class GripperConfigAdapter:
         )
         for field in required_gripper_fields:
             if field not in gripper_config:
-                logger.error("Spec 3.0 gripper component missing field: field=%s", field)
+                logger.error("Spec 4.0 gripper component missing field: field=%s", field)
                 raise ConfigValidationError(f"Gripper component missing required field: {field}")
+
+        component_version = gripper_config["component_spec_version"]
+        if component_version != self.COMPONENT_SPEC_VERSION:
+            raise ConfigValidationError(
+                f"Unsupported component_spec_version: {component_version}. Expected {self.COMPONENT_SPEC_VERSION}"
+            )
 
         # Validate signal channels
         channels = gripper_config["control_signal_channels"]
         self._validate_signal_channels(channels)
         self._validate_component_mappings(gripper_config)
-        logger.debug("Spec 3.0 gripper config validation completed")
+        logger.debug("Spec 4.0 gripper config validation completed")
 
     def _validate_signal_channels(self, channels: Any) -> None:
         logger.debug("Gripper control signal channel validation started")
@@ -215,9 +221,9 @@ class GripperConfigAdapter:
         if not isinstance(value, dict) or len(value) != 1:
             raise ConfigValidationError(f"{field} must contain exactly one item")
 
-    def _translate_spec_3_0_to_legacy(self) -> Dict[str, Any]:
-        """Translate spec 3.0 config to old Python dict format."""
-        logger.debug("Spec 3.0 gripper config translation started")
+    def _translate_spec_4_0_to_legacy(self) -> Dict[str, Any]:
+        """Translate spec 4.0 config to old Python dict format."""
+        logger.debug("Spec 4.0 gripper config translation started")
         # Extract gripper component
         components = self._get_nested(self.raw_config, ("component_config", "components"))
         gripper_config = None
@@ -225,8 +231,8 @@ class GripperConfigAdapter:
         gripper_config = self._select_gripper_component(components)
 
         if not gripper_config:
-            logger.error("Spec 3.0 gripper component missing during translation")
-            raise ConfigValidationError("No gripper component found in spec 3.0 config")
+            logger.error("Spec 4.0 gripper component missing during translation")
+            raise ConfigValidationError("No gripper component found in spec 4.0 config")
 
         # Build legacy format
         translated = {
@@ -244,7 +250,7 @@ class GripperConfigAdapter:
                 "controller": self._extract_controller_config(gripper_config),
             }
         }
-        logger.debug("Spec 3.0 gripper config translation completed")
+        logger.debug("Spec 4.0 gripper config translation completed")
         return translated
 
     def _select_gripper_component(self, components: Dict[str, Any]) -> Dict[str, Any]:
@@ -293,7 +299,7 @@ class GripperConfigAdapter:
 
 def load_config(config_path: Union[str, Path], component_name: str | None = None) -> Dict[str, Any]:
     """
-    Load config file (spec 3.0 or legacy) and return normalized dict.
+    Load config file (spec 4.0 or legacy) and return normalized dict.
 
     Handles migration transparently. Logs deprecation warning if legacy format.
 

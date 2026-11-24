@@ -1,6 +1,6 @@
 {
-    "_comment": "Festo gripper configuration. Spec 3.0 with component_spec_version 2.0. Supports standalone or mounted gripper.",
-    "spec_version": "3.0",
+    "_comment": "Festo gripper configuration. Spec 4.0 with component_spec_version 3.0. Supports standalone or mounted gripper.",
+    "spec_version": "4.0",
     "system_config": {
         "metadata": {}
     },
@@ -9,7 +9,7 @@
         "components": {
             "gripper_standalone": {
                 "_comment": "Standalone gripper example. CPX-E controller via cpx_io library. No mount point (topological only).",
-                "component_spec_version": "2.0",
+                "component_spec_version": "3.0",
                 "component_class": "gripper",
                 "uuid": "0000-000000000-000000-100",
                 "type": "parallel",
@@ -73,7 +73,7 @@
             },
             "gripper_mounted": {
                 "_comment": "Gripper mounted on gantry Z-axis. Mount fields are topological (system integration tracking). Behavior independent of mount config.",
-                "component_spec_version": "2.0",
+                "component_spec_version": "3.0",
                 "component_class": "gripper",
                 "uuid": "0000-000000000-000000-101",
                 "type": "parallel",

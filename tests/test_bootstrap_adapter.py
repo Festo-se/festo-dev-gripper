@@ -1,20 +1,25 @@
 """Focused tests for the configurator-owned gripper bootstrap boundary."""
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
 from configurator import ComponentView, Configurator, SelectionError
-from gripper.bootstrap import bootstrap_gripper, validate_gripper_view
+from gripper.bootstrap import bootstrap_gripper, gripper_registration, validate_gripper_view
 from gripper.config_adapter import ConfigValidationError, GripperConfigAdapter
 
 
-def _view(data, root=None, name="gripper"):
-    root = root or {"components": {name: data, "controller": _controller()}}
+def _view(
+    data: Mapping[str, Any], root: Mapping[str, Any] | None = None, name: str = "gripper"
+) -> ComponentView:
+    root = root or {"spec_version": "4.0", "components": {name: data, "controller": _controller()}}
+    components = cast(Mapping[str, Mapping[str, Any]], root["components"])
     return ComponentView(
-        name, data.get("component_class", "gripper"), data, root, f"components.{name}", root["components"]
+        name, data.get("component_class", "gripper"), data, root, f"components.{name}", components
     )
 
 
@@ -33,9 +38,11 @@ def _factory_source(ip=None):
     if ip is not None:
         controller["ip"] = ip
     return {
+        "spec_version": "4.0",
         "components": {
             "controller": controller,
             "gripper": {
+                "component_spec_version": "3.0",
                 "control_signal_module": {"e8do": "CpxE8Do"},
                 "control_signal_channels": {"grip": 1, "release": 0},
             },
@@ -46,6 +53,7 @@ def _factory_source(ip=None):
 def _component(**overrides):
     value = {
         "component_class": "gripper",
+        "component_spec_version": "3.0",
         "control_signal_module": {"e8do": "CpxE8Do"},
         "control_modules": {"controller": _controller()},
         "control_signal_channels": {"grip": 1, "release": 0},
@@ -54,23 +62,46 @@ def _component(**overrides):
     return value
 
 
-def test_selected_legacy_view_is_validated_without_file_adapter():
-    validate_gripper_view(
-        _view(
-            {
-                "control_signal_module": {"e8do": "CpxE8Do"},
-                "control_signal_channels": {"grip": 1, "release": 0},
-            }
-        )
-    )
+def test_selected_view_rejects_missing_root_spec_version():
+    component = _component()
+    root = {"components": {"gripper": component, "controller": _controller()}}
+
+    with pytest.raises(ConfigValidationError, match="Unsupported spec_version: None"):
+        validate_gripper_view(_view(component, root))
 
 
-def test_selected_spec_view_is_validated():
+def test_selected_spec_4_view_is_validated():
     view = _view(
-        _component(component_spec_version="2.0"),
-        {"spec_version": "3.0", "components": {"gripper": _component(component_spec_version="2.0")}},
+        _component(component_spec_version="3.0"),
+        {"spec_version": "4.0", "components": {"gripper": _component(component_spec_version="3.0")}},
     )
     validate_gripper_view(view)
+
+
+def test_gripper_registration_declares_supported_component_version():
+    assert gripper_registration().schema_versions == frozenset({"3.0"})
+
+
+@pytest.mark.parametrize("root_version", ["3.0", "5.0"])
+def test_selected_view_rejects_unsupported_root_version(root_version):
+    component = _component()
+    view = _view(component, {"spec_version": root_version, "components": {"gripper": component}})
+
+    with pytest.raises(ConfigValidationError, match=f"Unsupported spec_version: {root_version}"):
+        validate_gripper_view(view)
+
+
+@pytest.mark.parametrize("component_spec_version", [None, "2.0"])
+def test_selected_spec_4_view_rejects_missing_or_unsupported_component_version(component_spec_version):
+    component = _component()
+    if component_spec_version is not None:
+        component["component_spec_version"] = component_spec_version
+    else:
+        component.pop("component_spec_version")
+    view = _view(component, {"spec_version": "4.0", "components": {"gripper": component}})
+
+    with pytest.raises(ConfigValidationError, match="Unsupported component_spec_version"):
+        validate_gripper_view(view)
 
 
 def test_mapping_controller_modules_are_validated_in_insertion_order():
@@ -98,11 +129,11 @@ def test_selected_view_rejects_unsafe_mappings_and_channels(change):
 
 def test_ambiguous_gripper_selection_raises_without_building():
     source = {
-        "spec_version": "3.0",
+        "spec_version": "4.0",
         "component_config": {
             "components": {
-                "first": _component(component_spec_version="2.0"),
-                "second": _component(component_spec_version="2.0"),
+                "first": _component(component_spec_version="3.0"),
+                "second": _component(component_spec_version="3.0"),
             }
         },
     }
@@ -166,7 +197,7 @@ def test_ip_precedence(monkeypatch, explicit, environment, configured, expected)
 
 def test_named_selection_is_forwarded_to_bootstrap(monkeypatch):
     source = {"components": {"first": _component(), "second": _component()}}
-    selected = type("Result", (), {"instance": type("Instance", (), {})()})()
+    selected = SimpleNamespace(instance=SimpleNamespace())
     captured = {}
 
     def fake_bootstrap(cls, *args, **kwargs):
@@ -203,6 +234,7 @@ def test_named_selection_builds_the_selected_component_with_real_builder(monkeyp
 
     monkeypatch.setattr("configurator.kernel.import_module", fake_import)
     source = {
+        "spec_version": "4.0",
         "components": {
             "controller": _controller(),
             "first": _component(control_signal_channels={"grip": 1, "release": 0}),
@@ -241,6 +273,7 @@ def test_bootstrap_path_does_not_use_legacy_file_loading(monkeypatch, tmp_path):
     monkeypatch.setattr("configurator.kernel.import_module", fake_import)
     monkeypatch.setattr(GripperConfigAdapter, "_load_json_file", lambda _: pytest.fail("legacy loader used"))
     source = {
+        "spec_version": "4.0",
         "components": {
             "controller": {
                 "control_library": "cpx_io",
@@ -251,6 +284,7 @@ def test_bootstrap_path_does_not_use_legacy_file_loading(monkeypatch, tmp_path):
                 "ip": "192.168.0.2",
             },
             "gripper": {
+                "component_spec_version": "3.0",
                 "control_signal_channels": {"grip": 1, "release": 0},
                 "control_signal_module": {"e8do": "CpxE8Do"},
             },
@@ -295,11 +329,11 @@ def test_cpx_ap_library_declaration_resolves_under_cpx_io(monkeypatch):
 
     monkeypatch.setattr("configurator.kernel.import_module", fake_import)
     source = {
-        "spec_version": "3.0",
+        "spec_version": "4.0",
         "component_config": {
             "components": {
                 "gripper_cpx_ap_a": {
-                    "component_spec_version": "2.0",
+                    "component_spec_version": "3.0",
                     "component_class": "gripper",
                     "control_signal_module": {"io": "CpxApAOutput"},
                     "control_signal_channels": {"grip": 1, "release": 0},

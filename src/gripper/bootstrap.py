@@ -24,6 +24,8 @@ from gripper.gripper import Gripper, GripperFactoryError
 logger = logging.getLogger(__name__)
 
 _DEFAULT_IP = "192.168.0.2"
+_SUPPORTED_ROOT_SPEC_VERSION = "4.0"
+_SUPPORTED_COMPONENT_SPEC_VERSION = "3.0"
 
 # The only safety gate on dynamic import is the top-level package root, not a
 # curated class list: any module/class under an approved root may be named in
@@ -112,11 +114,18 @@ def _validate_controller_ip(controller: Mapping[str, Any]) -> None:
 
 
 def validate_gripper_view(view: ComponentView, **_: Any) -> None:
-    """Validate legacy or Spec 3.0 data after configurator selection."""
+    """Validate Spec 4.0 gripper data after configurator selection."""
     data = view.data
-    version = data.get("component_spec_version", view.root.get("spec_version"))
-    if view.root.get("spec_version") == "3.0" and version != "2.0":
-        raise ConfigValidationError(f"Unsupported component_spec_version: {version}. Expected 2.0")
+    root_version = view.root.get("spec_version")
+    if root_version != _SUPPORTED_ROOT_SPEC_VERSION:
+        raise ConfigValidationError(
+            f"Unsupported spec_version: {root_version}. Expected {_SUPPORTED_ROOT_SPEC_VERSION}"
+        )
+    version = data.get("component_spec_version")
+    if version != _SUPPORTED_COMPONENT_SPEC_VERSION:
+        raise ConfigValidationError(
+            f"Unsupported component_spec_version: {version}. Expected {_SUPPORTED_COMPONENT_SPEC_VERSION}"
+        )
     _validate_channels(data.get("control_signal_channels"))
     _validate_mappings(data)
     _single_mapping(data.get("control_signal_module"), "control_signal_module")
@@ -238,9 +247,7 @@ def gripper_registration() -> Registration:
     return Registration(
         name="gripper",
         component_type="gripper",
-        # The kernel's version field is optional in legacy configurations; the
-        # domain validator handles both legacy and Spec 3.0 compatibility.
-        schema_versions=None,
+        schema_versions=frozenset({_SUPPORTED_COMPONENT_SPEC_VERSION}),
         validator=validate_gripper_view,
         builder=build_gripper_view,
         cleanup=_cleanup_gripper,

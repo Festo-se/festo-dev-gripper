@@ -1,6 +1,6 @@
 {
-    "_comment": "Festo CPX-AP-A pneumatic gripper control example. Spec 3.0 with device descriptor file reference.",
-    "spec_version": "3.0",
+    "_comment": "Festo CPX-AP-A pneumatic gripper control example. Spec 4.0 with device descriptor file reference.",
+    "spec_version": "4.0",
     "system_config": {
         "metadata": {}
     },
@@ -9,7 +9,7 @@
         "components": {
             "gripper_cpx_ap_a": {
                 "_comment": "CPX-AP-A pneumatic gripper module. Firmware controlled via XML device descriptor. Mounted on gantry Z-axis.",
-                "component_spec_version": "2.0",
+                "component_spec_version": "3.0",
                 "component_class": "gripper",
                 "uuid": "0000-000000000-000000-102",
                 "type": "parallel",

@@ -97,7 +97,7 @@ output channels.
 	"component_config": {
 		"components": {
 			"gripper_1": {
-				"component_spec_version": "2.0",
+				"component_spec_version": "3.0",
 				"component_class": "gripper",
 				"control_signal_channels": {
 					"grip": 1,

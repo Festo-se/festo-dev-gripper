@@ -16,7 +16,7 @@ from gripper.gripper import Gripper
 
 
 class TestConfigAdapter:
-    """Test GripperConfigAdapter with legacy and spec 3.0 configs."""
+    """Test GripperConfigAdapter with legacy and spec 4.0 configs."""
 
     @pytest.fixture
     def legacy_config(self) -> dict:
@@ -43,15 +43,15 @@ class TestConfigAdapter:
         }
 
     @pytest.fixture
-    def spec_3_0_config(self) -> dict:
-        """New spec 3.0 JSON format."""
+    def spec_4_0_config(self) -> dict:
+        """New spec 4.0 JSON format."""
         return {
-            "spec_version": "3.0",
+            "spec_version": "4.0",
             "component_config": {
                 "metadata": {},
                 "components": {
                     "gripper_1": {
-                        "component_spec_version": "2.0",
+                        "component_spec_version": "3.0",
                         "component_class": "gripper",
                         "uuid": "0000-000000000-000000-100",
                         "type": "parallel",
@@ -82,9 +82,9 @@ class TestConfigAdapter:
         assert not adapter.is_new_schema
         assert adapter.config["components"]["gripper"]["control_signal_channels"]["grip"] == 1
 
-    def test_spec_3_0_config_translates_to_legacy(self, spec_3_0_config):
+    def test_spec_4_0_config_translates_to_legacy(self, spec_4_0_config):
         """New format loads and translates to old format for backward compat."""
-        adapter = GripperConfigAdapter(spec_3_0_config)
+        adapter = GripperConfigAdapter(spec_4_0_config)
         assert adapter.is_new_schema
         config = adapter.get_gripper_config()
 
@@ -92,14 +92,14 @@ class TestConfigAdapter:
         assert config["components"]["gripper"]["control_signal_channels"]["grip"] == 1
         assert config["components"]["gripper"]["control_signal_channels"]["release"] == 0
 
-    def test_sensor_and_output_module_preserved(self, spec_3_0_config):
-        gripper = spec_3_0_config["component_config"]["components"]["gripper_1"]
+    def test_sensor_and_output_module_preserved(self, spec_4_0_config):
+        gripper = spec_4_0_config["component_config"]["components"]["gripper_1"]
         gripper["control_signal_module"] = {"e8do": "CpxE8Do"}
         gripper["sensor"] = {
             "control_signal_module": {"e16di": "CpxE16Di"},
             "control_signal_channels": {"grip": 0, "release": 1},
         }
-        result = GripperConfigAdapter(spec_3_0_config).get_gripper_config()
+        result = GripperConfigAdapter(spec_4_0_config).get_gripper_config()
         assert result["components"]["gripper"]["control_signal_module"] == {"e8do": "CpxE8Do"}
         assert result["components"]["gripper"]["sensor"]["control_signal_channels"] == {
             "grip": 0,
@@ -118,38 +118,44 @@ class TestConfigAdapter:
         with pytest.raises(ConfigValidationError, match="must be int"):
             GripperConfigAdapter(legacy_config)
 
-    def test_spec_3_0_validates_version(self, spec_3_0_config):
+    def test_rejects_unsupported_root_version(self, spec_4_0_config):
         """Unsupported spec_version raises error."""
-        spec_3_0_config["spec_version"] = "2.0"
+        spec_4_0_config["spec_version"] = "3.0"
         with pytest.raises(ConfigValidationError, match="Unsupported spec_version"):
-            GripperConfigAdapter(spec_3_0_config)
+            GripperConfigAdapter(spec_4_0_config)
 
-    def test_spec_3_0_requires_gripper_component(self, spec_3_0_config):
+    def test_rejects_unsupported_component_version(self, spec_4_0_config):
+        """Unsupported component_spec_version raises error."""
+        spec_4_0_config["component_config"]["components"]["gripper_1"]["component_spec_version"] = "2.0"
+        with pytest.raises(ConfigValidationError, match="Unsupported component_spec_version"):
+            GripperConfigAdapter(spec_4_0_config)
+
+    def test_spec_4_0_requires_gripper_component(self, spec_4_0_config):
         """Missing gripper component raises error."""
-        del spec_3_0_config["component_config"]["components"]["gripper_1"]
+        del spec_4_0_config["component_config"]["components"]["gripper_1"]
         with pytest.raises(ConfigValidationError, match="No component with component_class"):
-            GripperConfigAdapter(spec_3_0_config)
+            GripperConfigAdapter(spec_4_0_config)
 
-    def test_spec_3_0_validates_control_signal_channels(self, spec_3_0_config):
-        """Missing or invalid channels in spec 3.0 raises error."""
-        spec_3_0_config["component_config"]["components"]["gripper_1"][
+    def test_spec_4_0_validates_control_signal_channels(self, spec_4_0_config):
+        """Missing or invalid channels in spec 4.0 raises error."""
+        spec_4_0_config["component_config"]["components"]["gripper_1"][
             "control_signal_channels"
         ] = {"grip": 1}  # missing release
         with pytest.raises(ConfigValidationError, match="must have 'grip' and 'release'"):
-            GripperConfigAdapter(spec_3_0_config)
+            GripperConfigAdapter(spec_4_0_config)
 
-    def test_load_from_json_file(self, tmp_path, spec_3_0_config):
+    def test_load_from_json_file(self, tmp_path, spec_4_0_config):
         """load_config() handles JSON file paths."""
         config_file = tmp_path / "config.json"
-        config_file.write_text(json.dumps(spec_3_0_config))
+        config_file.write_text(json.dumps(spec_4_0_config))
 
         config = load_config(config_file)
         assert config["components"]["gripper"]["control_signal_channels"]["grip"] == 1
 
-    def test_load_from_path_string(self, tmp_path, spec_3_0_config):
+    def test_load_from_path_string(self, tmp_path, spec_4_0_config):
         """load_config() accepts string paths."""
         config_file = tmp_path / "config.json"
-        config_file.write_text(json.dumps(spec_3_0_config))
+        config_file.write_text(json.dumps(spec_4_0_config))
 
         config = load_config(str(config_file))
         assert config["components"]["gripper"]["control_signal_channels"]["grip"] == 1
@@ -167,21 +173,21 @@ class TestConfigAdapter:
         with pytest.raises(ConfigValidationError, match="Invalid JSON"):
             load_config(config_file)
 
-    def test_channel_values_preserved_after_translation(self, spec_3_0_config):
-        """Grip/release channel numbers match after spec 3.0 → legacy translation."""
-        spec_3_0_config["component_config"]["components"]["gripper_1"][
+    def test_channel_values_preserved_after_translation(self, spec_4_0_config):
+        """Grip/release channel numbers match after spec 4.0 → legacy translation."""
+        spec_4_0_config["component_config"]["components"]["gripper_1"][
             "control_signal_channels"
         ] = {"grip": 5, "release": 3}
 
-        adapter = GripperConfigAdapter(spec_3_0_config)
+        adapter = GripperConfigAdapter(spec_4_0_config)
         config = adapter.get_gripper_config()
 
         assert config["components"]["gripper"]["control_signal_channels"]["grip"] == 5
         assert config["components"]["gripper"]["control_signal_channels"]["release"] == 3
 
-    def test_controller_extraction_from_control_modules(self, spec_3_0_config):
+    def test_controller_extraction_from_control_modules(self, spec_4_0_config):
         """Controller config extracted correctly from control_modules."""
-        adapter = GripperConfigAdapter(spec_3_0_config)
+        adapter = GripperConfigAdapter(spec_4_0_config)
         config = adapter.get_gripper_config()
 
         # Check controller fields extracted
@@ -190,15 +196,15 @@ class TestConfigAdapter:
         assert config["components"]["controller"]["control_bus"] == "cpx_e"
         assert config["components"]["controller"]["ip"] == "192.168.0.41"
 
-    def test_spec_3_0_mounted_gripper_preserves_mount_fields(self):
-        """Mounted gripper spec 3.0 config validates mount_gantry, mount_axis."""
+    def test_spec_4_0_mounted_gripper_preserves_mount_fields(self):
+        """Mounted gripper spec 4.0 config validates mount_gantry, mount_axis."""
         config = {
-            "spec_version": "3.0",
+            "spec_version": "4.0",
             "component_config": {
                 "metadata": {},
                 "components": {
                     "gripper_mounted": {
-                        "component_spec_version": "2.0",
+                        "component_spec_version": "3.0",
                         "component_class": "gripper",
                         "uuid": "0000-000000000-000000-100",
                         "mount_gantry": {"name": "gantry_1", "uuid": "0000-000000000-000000-200"},
@@ -220,10 +226,10 @@ class TestConfigAdapter:
         # Should load without error (mount fields are optional but allowed)
         assert adapter.get_gripper_config() is not None
 
-    def test_deprecation_warning_on_spec_3_0_load(self, spec_3_0_config, caplog):
-        """Loading spec 3.0 config logs deprecation warning."""
-        adapter = GripperConfigAdapter(spec_3_0_config)
-        assert "Spec 3.0 config detected" in caplog.text
+    def test_deprecation_warning_on_spec_4_0_load(self, spec_4_0_config, caplog):
+        """Loading spec 4.0 config logs deprecation warning."""
+        adapter = GripperConfigAdapter(spec_4_0_config)
+        assert "Spec 4.0 config detected" in caplog.text
 
 
 class TestDynamicImportValidation:
@@ -260,14 +266,14 @@ class TestCPXAPAConfig:
     """Test CPX-AP-A (pneumatic gripper) config support."""
 
     def test_cpx_ap_a_config_loads(self):
-        """CPX-AP-A spec 3.0 config with device descriptor validates."""
+        """CPX-AP-A spec 4.0 config with device descriptor validates."""
         config = {
-            "spec_version": "3.0",
+            "spec_version": "4.0",
             "component_config": {
                 "metadata": {},
                 "components": {
                     "gripper_cpx_ap_a": {
-                        "component_spec_version": "2.0",
+                        "component_spec_version": "3.0",
                         "component_class": "gripper",
                         "uuid": "0000-000000000-000000-102",
                         "control_library": "cpx_ap",
