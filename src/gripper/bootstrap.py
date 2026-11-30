@@ -90,8 +90,12 @@ def _validate_controller_mapping(control_modules: Any) -> None:
     for field in ("control_module", "controller"):
         if field in controller:
             _single_mapping(controller[field], f"controller.{field}")
-    for module in _controller_module_specs(controller.get("modules", [])):
-        _single_mapping(module, "controller.modules item")
+    module_specs = _controller_module_specs(controller.get("modules", []))
+    if controller.get("control_bus") == "cpx_ap":
+        _apdd_module_specs(module_specs)
+    else:
+        for module in module_specs:
+            _single_mapping(module, "controller.modules item")
 
 
 def _controller_module_specs(value: Any) -> list[Mapping[str, Any]]:
@@ -101,6 +105,37 @@ def _controller_module_specs(value: Any) -> list[Mapping[str, Any]]:
     if isinstance(value, list):
         return value
     raise ConfigValidationError("controller.modules must be a list or mapping")
+
+
+def _apdd_module_specs(value: Any) -> list[tuple[str, int]]:
+    """Parse CPX-AP APDD product identifiers and their module indexes."""
+    parsed = []
+    seen_positions: set[int] = set()
+    for spec_index, module_spec in enumerate(_controller_module_specs(value)):
+        if not isinstance(module_spec, Mapping) or len(module_spec) != 1:
+            raise ConfigValidationError(f"controller.modules item {spec_index} must contain exactly one APDD module")
+        product_id, selector = next(iter(module_spec.items()))
+        if not isinstance(product_id, str) or not product_id:
+            raise ConfigValidationError(f"controller.modules item {spec_index} must use a non-empty APDD product ID")
+        if not isinstance(selector, Mapping) or len(selector) != 1:
+            raise ConfigValidationError(f"controller.modules item {spec_index} must select its APDD product ID")
+        selector_id, details = next(iter(selector.items()))
+        if selector_id != product_id:
+            raise ConfigValidationError(
+                f"controller.modules item {spec_index} must repeat its APDD product ID as the selector key"
+            )
+        if not isinstance(details, Mapping):
+            raise ConfigValidationError(f"controller.modules item {spec_index} selector details must be a mapping")
+        module_index = details.get("module_index")
+        if type(module_index) is not int or module_index < 0:
+            raise ConfigValidationError(
+                f"controller.modules item {spec_index}.module_index must be a non-negative integer"
+            )
+        if module_index in seen_positions:
+            raise ConfigValidationError(f"controller.modules contains duplicate module_index {module_index}")
+        seen_positions.add(module_index)
+        parsed.append((product_id, module_index))
+    return parsed
 
 
 def _validate_controller_ip(controller: Mapping[str, Any]) -> None:
@@ -200,6 +235,28 @@ def _select_output(control: Any, component: Mapping[str, Any]):
     return output
 
 
+def _validate_detected_apdd_modules(control: Any, module_specs: list[tuple[str, int]]) -> None:
+    """Match configured APDD product IDs and indexes against detected modules."""
+    detected_modules = getattr(control, "modules", None)
+    if detected_modules is None:
+        raise GripperFactoryError("CPX-AP controller did not expose auto-detected modules")
+
+    for product_id, module_index in module_specs:
+        module = next(
+            (candidate for candidate in detected_modules if getattr(candidate, "position", None) == module_index),
+            None,
+        )
+        if module is None:
+            raise GripperFactoryError(f"Configured CPX-AP module {product_id!r} not found at index {module_index}")
+        detected_id = getattr(getattr(module, "apdd_information", None), "name", None)
+        if detected_id != product_id:
+            raise GripperFactoryError(
+                f"Configured CPX-AP module at index {module_index} is {detected_id!r}; expected {product_id!r}"
+            )
+
+    logger.debug("Validated %s CPX-AP APDD module selectors", len(module_specs))
+
+
 def build_gripper_view(
     view: ComponentView,
     *,
@@ -215,13 +272,23 @@ def build_gripper_view(
     module_resolver = NamespaceResolver(_ALLOWED_ROOTS)
     control = None
     try:
+        module_specs = _controller_module_specs(controller.get("modules", []))
+        uses_apdd_modules = controller.get("control_bus") == "cpx_ap"
+        apdd_module_specs: list[tuple[str, int]] = []
         modules = []
-        for module_spec in _controller_module_specs(controller.get("modules", [])):
-            submodule, class_name = _single_mapping(module_spec, "controller.modules item")
-            modules.append(module_resolver.resolve(("cpx_io", *base, submodule), class_name)())
+        if uses_apdd_modules:
+            apdd_module_specs = _apdd_module_specs(module_specs)
+        else:
+            for module_spec in module_specs:
+                submodule, class_name = _single_mapping(module_spec, "controller.modules item")
+                modules.append(module_resolver.resolve(("cpx_io", *base, submodule), class_name)())
         controller_submodule, controller_class = _single_mapping(controller.get("control_module"), "control_module")
         controller_type = module_resolver.resolve(("cpx_io", *base, controller_submodule), controller_class)
-        control = controller_type(ip_address=address, modules=modules)
+        if uses_apdd_modules:
+            control = controller_type(ip_address=address)
+            _validate_detected_apdd_modules(control, apdd_module_specs)
+        else:
+            control = controller_type(ip_address=address, modules=modules)
         output = _select_output(control, view.data)
         result = Gripper(output, _selected_component_config(view), component_name=view.name, sensor_control=control)
         result._owned_control = control
@@ -254,7 +321,7 @@ def gripper_registration() -> Registration:
     )
 
 
-def bootstrap_gripper(source, component_name: str | None = None, ip_address: str | None = None) -> Gripper:
+def _bootstrap_gripper(source, component_name: str | None = None, ip_address: str | None = None) -> Gripper:
     """Load, normalize, select, validate, and build one gripper through the kernel."""
     selector = {"type": "gripper", "require_single": True}
     if component_name is not None:
@@ -278,7 +345,6 @@ def bootstrap_gripper(source, component_name: str | None = None, ip_address: str
 
 
 __all__ = [
-    "bootstrap_gripper",
     "build_gripper_view",
     "gripper_registration",
     "validate_gripper_view",

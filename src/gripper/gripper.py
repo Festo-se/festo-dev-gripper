@@ -285,7 +285,7 @@ class Gripper:
         warnings.warn(
             "Gripper.from_config is deprecated and is planned for removal no earlier than "
             "festo-dev-gripper 0.7.0, after two published releases containing this warning. "
-            "Use Configurator.bootstrap with Registry.compose(gripper_registration()) instead.",
+            "Use Gripper(config=..., component_name=...) instead.",
             DeprecationWarning,
             stacklevel=2,
         )

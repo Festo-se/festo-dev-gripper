@@ -46,24 +46,19 @@ uv sync
 
 ## Quick start
 
-Create controller through `festo-cpx-io`, load a gripper configuration, then
-call `grip()` or `release()`.
+Load the configurator-owned consolidated transition config, select its CPX-E
+gripper, then call `grip()` or `release()`. Verify illustrative controller
+addresses against the target hardware before running.
 
 ```python
-from gripper.config_adapter import load_config
+from configurator import load_consolidated_config
 from gripper.gripper import Gripper
 
-# Construct this with the CPX-E modules and network settings for your system.
-control = create_festo_cpx_io_control()
-
-config = load_config("src/gripper/data/gripper-config.json")
-gripper = Gripper(control, config)
-
-gripper.grip()
-status = gripper.get_status()
-print(status.get_gripping_state())  # "gripping" when closed sensor is active
-
-gripper.release()
+with Gripper(config=load_consolidated_config(), component_name="gripper_1") as gripper:
+    gripper.grip()
+    status = gripper.get_status()
+    print(status.get_gripping_state())  # "gripping" when closed sensor is active
+    gripper.release()
 ```
 
 Runnable hardware example: `examples/gripper_demo.py`.
@@ -87,36 +82,37 @@ Without a sensor configuration, status code is `0` with unknown state fields.
 
 ## Configuration
 
-Spec 3.0 is recommended. It must contain `spec_version: "3.0"`, a gripper
-component with `component_class: "gripper"`, and integer `grip` and `release`
-output channels.
+The consolidated transition document uses root Spec 4.0 and declares the
+gripper's provider-owned `component_spec_version: "3.0"`. Gripper output
+channels `grip` and `release` must be distinct integers.
 
 ```json
 {
-	"spec_version": "3.0",
-	"component_config": {
-		"components": {
-			"gripper_1": {
-				"component_spec_version": "3.0",
-				"component_class": "gripper",
-				"control_signal_channels": {
-					"grip": 1,
-					"release": 0
-				},
-				"sensor": {
-					"control_signal_module": {"e16di": "CpxE16Di"},
-					"control_signal_channels": {"grip": 0, "release": 1}
-				}
-			}
-		}
-	}
+  "spec_version": "4.0",
+  "component_config": {
+    "components": {
+      "gripper_1": {
+        "component_spec_version": "3.0",
+        "component_class": "gripper",
+        "control_signal_channels": {
+          "grip": 1,
+          "release": 0
+        },
+        "sensor": {
+          "control_signal_module": {"e16di": "CpxE16Di"},
+          "control_signal_channels": {"grip": 0, "release": 1}
+        }
+      }
+    }
+  }
 }
 ```
 
 Reference configurations:
 
-- `src/gripper/data/gripper-config.json`: CPX-E standalone and mounted grippers.
-- `src/gripper/data/gripper-config-cpx-ap-a.json`: CPX-AP-A pneumatic gripper.
+- `festo-dev-configurator/src/configurator/data/superset-config.json`: consolidated transition config for linked system components.
+- `src/gripper/data/gripper-config.json`: component-owned CPX-E reference profiles.
+- `src/gripper/data/gripper-config-cpx-ap-a.json`: component-owned CPX-AP-A reference profile.
 - `MIGRATION-GUIDE.md`: legacy-to-Spec-3.0 migration details.
 
 ## Development

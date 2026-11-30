@@ -13,6 +13,7 @@ import pytest
 from configurator import SourceError
 from gripper.gripper import Gripper, GripperSensor, GripperStatus
 from gripper.config_adapter import ConfigValidationError, GripperConfigAdapter
+from gripper.bootstrap import gripper_registration
 
 
 @pytest.fixture
@@ -33,6 +34,24 @@ def control():
     fake = Mock()
     fake.modules = []
     return fake
+
+
+def _register_local_gripper_provider(monkeypatch):
+    """Expose the workspace provider without installed entry-point metadata."""
+
+    class LocalEntryPoint:
+        name = "gripper"
+
+        def load(self):
+            return gripper_registration
+
+    class LocalEntryPoints:
+        def select(self, *, group):
+            if group == "festo_dev_configurator.providers":
+                return (LocalEntryPoint(),)
+            return ()
+
+    monkeypatch.setattr("configurator.kernel.entry_points", lambda: LocalEntryPoints())
 
 
 def test_grip_pulses_outputs_and_resets(monkeypatch, control, config):
@@ -248,6 +267,7 @@ def test_factory_routes_sensor_reads_to_configured_input_module(monkeypatch, tmp
     """Factory-created gripper reads status from configured E16DI module."""
     import json
 
+    _register_local_gripper_provider(monkeypatch)
     source = Path(__file__).parents[1] / "src/gripper/data/gripper-config.json"
     config = json.loads(source.read_text())
     input_module = Mock()
@@ -319,6 +339,8 @@ def test_factory_routes_sensor_reads_to_configured_input_module(monkeypatch, tmp
 
 
 def test_config_backed_constructor_uses_runtime_and_closes_owned_control(monkeypatch):
+    _register_local_gripper_provider(monkeypatch)
+
     class Output:
         name = "e8do"
 
@@ -339,6 +361,7 @@ def test_config_backed_constructor_uses_runtime_and_closes_owned_control(monkeyp
 
     monkeypatch.setattr("configurator.kernel.import_module", fake_import)
     source = {
+        "spec_version": "4.0",
         "components": {
             "controller": {
                 "control_library": "cpx_io",
@@ -348,6 +371,7 @@ def test_config_backed_constructor_uses_runtime_and_closes_owned_control(monkeyp
                 "modules": [{"e8do": "CpxE8Do"}],
             },
             "gripper": {
+                "component_spec_version": "3.0",
                 "control_signal_module": {"e8do": "CpxE8Do"},
                 "control_signal_channels": {"grip": 1, "release": 0},
             },
@@ -366,6 +390,8 @@ def test_config_backed_constructor_uses_runtime_and_closes_owned_control(monkeyp
 
 
 def test_factory_partial_failure_closes_control_once(monkeypatch, tmp_path):
+    _register_local_gripper_provider(monkeypatch)
+
     from configurator import BuilderError
     from gripper.gripper import GripperFactoryError
 
@@ -385,6 +411,7 @@ def test_factory_partial_failure_closes_control_once(monkeypatch, tmp_path):
         lambda _: SimpleNamespace(CpxE=Controller, CpxE16Di=Input),
     )
     source = {
+        "spec_version": "4.0",
         "components": {
             "controller": {
                 "control_library": "cpx_io",
@@ -394,6 +421,7 @@ def test_factory_partial_failure_closes_control_once(monkeypatch, tmp_path):
                 "modules": [{"e16di": "CpxE16Di"}],
             },
             "gripper": {
+                "component_spec_version": "3.0",
                 "control_signal_channels": {"grip": 1, "release": 0},
                 "control_signal_module": {"missing": "MissingOutput"},
             },
@@ -419,7 +447,7 @@ def test_from_config_warns_with_migration_target(monkeypatch):
     runtime.resolve.return_value = instance
     monkeypatch.setattr("gripper.gripper.RuntimeRegistry", lambda source, options=None: runtime)
 
-    with pytest.warns(DeprecationWarning, match=r"0\.7\.0.*Configurator\.bootstrap"):
+    with pytest.warns(DeprecationWarning, match=r"0\.7\.0.*Gripper\(config="):
         assert Gripper.from_config({"components": {}}, component_name="gripper") is instance
 
 

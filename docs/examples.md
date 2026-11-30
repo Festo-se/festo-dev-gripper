@@ -2,7 +2,7 @@
 
 ## Basic CPX-E gripper
 
-`examples/gripper_demo.py` loads controller and module classes from Spec 3.0 configuration. It does not hard-code `CpxE`, `CpxE16Di`, `CpxE8Do`, or `CpxEEp` imports.
+`examples/gripper_demo.py` loads controller and module classes from the configurator-owned consolidated Spec 4.0 transition configuration. Its gripper component declares provider version 3.0. It does not hard-code `CpxE`, `CpxE16Di`, `CpxE8Do`, or `CpxEEp` imports.
 
 Run only with safe hardware connected:
 
@@ -10,21 +10,13 @@ Run only with safe hardware connected:
 GRIPPER_CPX_IP=192.168.0.2 python examples/gripper_demo.py
 ```
 
-Core pattern using the canonical, managed configurator bootstrap:
+Public config-backed construction through the `Gripper` class:
 
 ```python
-from pathlib import Path
+from configurator import load_consolidated_config
+from gripper.gripper import Gripper
 
-from configurator import Configurator, Registry
-from gripper.bootstrap import gripper_registration
-
-with Configurator.bootstrap(
-    Path("src/gripper/data/gripper-config.json"),
-    "gripper_standalone",
-    Registry.compose(gripper_registration()),
-    options={"legacy_component_types": {"gripper_standalone": "gripper"}},
-) as result:
-    gripper = result.instance
+with Gripper(config=load_consolidated_config(), component_name="gripper_1") as gripper:
     gripper.release()
     print(gripper.get_status().get_position())
     gripper.grip()
@@ -34,9 +26,10 @@ with Configurator.bootstrap(
 `Gripper.from_config` and `load_config` are deprecated compatibility delegates.
 They emit `DeprecationWarning` and are planned for removal no earlier than
 `festo-dev-gripper` 0.7.0, after two published releases containing the warning.
-For runtime construction, use `Configurator.bootstrap` with an explicit gripper
-registration as shown above. Use `GripperConfigAdapter` only when legacy data
-translation is specifically required.
+Use the public `Gripper(config=..., component_name=...)` constructor for
+config-backed instantiation. The provider registry/bootstrap path is internal.
+Use `GripperConfigAdapter` only when legacy data translation is specifically
+required.
 
 Configuration selects output and sensor modules:
 

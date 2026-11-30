@@ -9,8 +9,15 @@ from typing import Any, cast
 import pytest
 
 from configurator import ComponentView, Configurator, SelectionError
-from gripper.bootstrap import bootstrap_gripper, gripper_registration, validate_gripper_view
+from gripper.bootstrap import (
+    _apdd_module_specs,
+    _bootstrap_gripper,
+    _validate_detected_apdd_modules,
+    gripper_registration,
+    validate_gripper_view,
+)
 from gripper.config_adapter import ConfigValidationError, GripperConfigAdapter
+from gripper.gripper import Gripper, GripperFactoryError
 
 
 def _view(
@@ -31,6 +38,21 @@ def _controller():
         "control_module": {"cpx_e": "CpxE"},
         "modules": [{"e8do": "CpxE8Do"}],
     }
+
+
+def _cpx_ap_module_selectors():
+    return [
+        {"cpx_ap_a_ep_m12": {"cpx_ap_a_ep_m12": {"module_index": 0}}},
+        {
+            "cpx_ap_a_4iol_m12_variant_2": {
+                "cpx_ap_a_4iol_m12_variant_2": {
+                    "module_index": 1,
+                    "control_function": "write_channel",
+                }
+            }
+        },
+        {"cpx_ap_a_8do_m8_3p": {"cpx_ap_a_8do_m8_3p": {"module_index": 2}}},
+    ]
 
 
 def _factory_source(ip=None):
@@ -112,6 +134,49 @@ def test_mapping_controller_modules_are_validated_in_insertion_order():
     validate_gripper_view(_view(data))
 
 
+def test_cpx_ap_controller_accepts_nested_apdd_module_selectors():
+    data = _component()
+    controller = data["control_modules"]["controller"]
+    controller["control_bus"] = "cpx_ap"
+    controller["control_module"] = {"cpx_ap": "CpxAp"}
+    controller["modules"] = _cpx_ap_module_selectors()
+
+    validate_gripper_view(_view(data))
+
+
+@pytest.mark.parametrize(
+    "module_selectors",
+    [
+        [{"cpx_ap_a_ep_m12": {"cpx_ap_a_ep_m12": {"module_index": True}}}],
+        [
+            {"cpx_ap_a_ep_m12": {"cpx_ap_a_ep_m12": {"module_index": 0}}},
+            {"cpx_ap_a_8do_m8_3p": {"cpx_ap_a_8do_m8_3p": {"module_index": 0}}},
+        ],
+    ],
+)
+def test_cpx_ap_controller_rejects_invalid_module_selectors(module_selectors):
+    data = _component()
+    controller = data["control_modules"]["controller"]
+    controller["control_bus"] = "cpx_ap"
+    controller["control_module"] = {"cpx_ap": "CpxAp"}
+    controller["modules"] = module_selectors
+
+    with pytest.raises(ConfigValidationError, match="module_index"):
+        validate_gripper_view(_view(data))
+
+
+def test_cpx_ap_a_profile_declares_the_example_apdd_topology():
+    profile_path = Path(__file__).resolve().parents[1] / "src" / "gripper" / "data" / "gripper-config-cpx-ap-a.json"
+    profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    controller = profile["component_config"]["components"]["gripper_cpx_ap_a"]["control_modules"]["controller"]
+
+    assert _apdd_module_specs(controller["modules"]) == [
+        ("cpx_ap_a_ep_m12", 0),
+        ("cpx_ap_a_4iol_m12_variant_2", 1),
+        ("cpx_ap_a_8do_m8_3p", 2),
+    ]
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -138,15 +203,15 @@ def test_ambiguous_gripper_selection_raises_without_building():
         },
     }
     with pytest.raises(SelectionError, match="select one explicitly"):
-        bootstrap_gripper(source)
+        _bootstrap_gripper(source)
 
 
 def test_missing_or_unknown_gripper_selection_keeps_compatibility_errors():
     with pytest.raises(ConfigValidationError, match="No component with component_class='gripper' found"):
-        bootstrap_gripper({"components": {"pump": {"component_type": "pump"}}})
+        _bootstrap_gripper({"components": {"pump": {"component_type": "pump"}}})
 
     with pytest.raises(ConfigValidationError, match="Unknown gripper component: missing"):
-        bootstrap_gripper({"components": {}}, component_name="missing")
+        _bootstrap_gripper({"components": {}}, component_name="missing")
 
 
 @pytest.mark.parametrize(
@@ -188,7 +253,7 @@ def test_ip_precedence(monkeypatch, explicit, environment, configured, expected)
     else:
         monkeypatch.setenv("GRIPPER_CPX_IP", environment)
 
-    gripper = bootstrap_gripper(_factory_source(configured), ip_address=explicit)
+    gripper = _bootstrap_gripper(_factory_source(configured), ip_address=explicit)
 
     assert gripper._owned_control is not None
     assert gripper._owned_control.ip_address == expected
@@ -206,11 +271,12 @@ def test_named_selection_is_forwarded_to_bootstrap(monkeypatch):
 
     monkeypatch.setattr(Configurator, "bootstrap", classmethod(fake_bootstrap))
 
-    assert bootstrap_gripper(source, component_name="first") is selected.instance
+    assert _bootstrap_gripper(source, component_name="first") is selected.instance
     assert captured["selector"] == {"type": "gripper", "require_single": True, "name": "first"}
 
 
-def test_named_selection_builds_the_selected_component_with_real_builder(monkeypatch):
+def test_gripper_constructor_builds_selected_component_with_real_provider(monkeypatch):
+    """Instantiate a named gripper through the public class constructor."""
     class CpxE8Do:
         name = "e8do"
 
@@ -232,7 +298,21 @@ def test_named_selection_builds_the_selected_component_with_real_builder(monkeyp
             return SimpleNamespace(CpxE=Controller)
         return SimpleNamespace(CpxE8Do=CpxE8Do)
 
+    class ProviderEntryPoint:
+        name = "gripper"
+
+        @staticmethod
+        def load():
+            return gripper_registration
+
+    class ProviderEntryPoints:
+        @staticmethod
+        def select(*, group):
+            assert group == "festo_dev_configurator.providers"
+            return (ProviderEntryPoint(),)
+
     monkeypatch.setattr("configurator.kernel.import_module", fake_import)
+    monkeypatch.setattr("configurator.kernel.entry_points", ProviderEntryPoints)
     source = {
         "spec_version": "4.0",
         "components": {
@@ -242,7 +322,7 @@ def test_named_selection_builds_the_selected_component_with_real_builder(monkeyp
         }
     }
 
-    gripper = bootstrap_gripper(source, component_name="second")
+    gripper = Gripper(config=source, component_name="second")
 
     assert gripper.grip_channel == 3
     assert gripper.release_channel == 2
@@ -293,16 +373,21 @@ def test_bootstrap_path_does_not_use_legacy_file_loading(monkeypatch, tmp_path):
     path = Path(tmp_path) / "gripper.json"
     path.write_text(json.dumps(source))
 
-    gripper = bootstrap_gripper(path)
+    gripper = _bootstrap_gripper(path)
     assert gripper.grip_channel == 1
     gripper.close()
 
 
-def test_cpx_ap_library_declaration_resolves_under_cpx_io(monkeypatch):
+def test_cpx_ap_controller_uses_apdd_discovery_and_validates_topology(monkeypatch):
     imported = []
+    selectors = _cpx_ap_module_selectors()
+    module_specs = _apdd_module_specs(selectors)
 
-    class Output:
-        name = "io"
+    class ApModule:
+        def __init__(self, product_id, position):
+            self.name = product_id
+            self.position = position
+            self.apdd_information = SimpleNamespace(name=product_id)
 
         def write_channel(self, channel, value):
             pass
@@ -310,9 +395,12 @@ def test_cpx_ap_library_declaration_resolves_under_cpx_io(monkeypatch):
         def reset_channel(self, channel):
             pass
 
+    detected_modules = [ApModule(product_id, position) for product_id, position in module_specs]
+
     class Controller:
         def __init__(self, **kwargs):
-            self.modules = kwargs["modules"]
+            self.constructor_kwargs = kwargs
+            self.modules = detected_modules
             self.ip_address = kwargs["ip_address"]
             self.shutdown_called = 0
 
@@ -321,29 +409,28 @@ def test_cpx_ap_library_declaration_resolves_under_cpx_io(monkeypatch):
 
     def fake_import(path):
         imported.append(path)
-        if path.endswith(".io"):
-            return SimpleNamespace(CpxApAOutput=Output)
-        if path.endswith(".ap_a"):
-            return SimpleNamespace(CpxApAController=Controller)
+        if path == "cpx_io.cpx_system.cpx_ap.cpx_ap":
+            return SimpleNamespace(CpxAp=Controller)
         pytest.fail(f"Unexpected import path: {path}")
 
     monkeypatch.setattr("configurator.kernel.import_module", fake_import)
     source = {
         "spec_version": "4.0",
+        "_remove_me": "this is hallucinatory",
         "component_config": {
             "components": {
                 "gripper_cpx_ap_a": {
                     "component_spec_version": "3.0",
                     "component_class": "gripper",
-                    "control_signal_module": {"io": "CpxApAOutput"},
+                    "control_signal_module": {"cpx_ap_a_8do_m8_3p": "CpxAp8Do"},
                     "control_signal_channels": {"grip": 1, "release": 0},
                     "control_modules": {
                         "controller": {
-                            "control_library": "cpx_ap",
+                            "control_library": "cpx_io",
                             "control_system": "cpx_system",
-                            "control_bus": "cpx_ap_a",
-                            "control_module": {"ap_a": "CpxApAController"},
-                            "modules": [{"io": "CpxApAOutput"}],
+                            "control_bus": "cpx_ap",
+                            "control_module": {"cpx_ap": "CpxAp"},
+                            "modules": selectors,
                             "ip": "192.168.0.41",
                         }
                     },
@@ -352,39 +439,45 @@ def test_cpx_ap_library_declaration_resolves_under_cpx_io(monkeypatch):
         },
     }
 
-    gripper = bootstrap_gripper(source)
+    gripper = _bootstrap_gripper(source)
 
     assert gripper._owned_control is not None
-    assert imported == [
-        "cpx_io.cpx_system.cpx_ap_a.io",
-        "cpx_io.cpx_system.cpx_ap_a.ap_a",
-    ]
     control = gripper._owned_control
+    assert imported == ["cpx_io.cpx_system.cpx_ap.cpx_ap"]
     assert control.ip_address == "192.168.0.41"
-    assert gripper.control is gripper._owned_control.modules[0]
+    assert control.constructor_kwargs == {"ip_address": "192.168.0.41"}
+    assert gripper.control is detected_modules[2]
     gripper.close()
     assert gripper._owned_control is None
     assert control.shutdown_called == 1
+
+
+def test_cpx_ap_bootstrap_rejects_detected_module_name_mismatch():
+    module = SimpleNamespace(position=1, apdd_information=SimpleNamespace(name="unexpected_module"))
+    control = SimpleNamespace(modules=[module])
+
+    with pytest.raises(GripperFactoryError, match="expected 'cpx_ap_a_4iol_m12_variant_2'"):
+        _validate_detected_apdd_modules(control, [("cpx_ap_a_4iol_m12_variant_2", 1)])
 
 
 def test_new_part_resolves_dynamically_without_per_class_allow_list(monkeypatch):
     """A part absent from a curated class list resolves under the approved package root."""
     from configurator import NamespaceResolver
 
-    class CpxApA:
+    class CpxAp:
         pass
 
     captured = {}
 
     def fake_import(path):
         captured["path"] = path
-        return SimpleNamespace(CpxApA=CpxApA)
+        return SimpleNamespace(CpxAp=CpxAp)
 
     monkeypatch.setattr("configurator.kernel.import_module", fake_import)
     resolver = NamespaceResolver({"cpx_io"})
 
-    assert resolver.resolve(("cpx_io", "cpx_system", "cpx_ap_a", "ap_a"), "CpxApA") is CpxApA
-    assert captured["path"] == "cpx_io.cpx_system.cpx_ap_a.ap_a"
+    assert resolver.resolve(("cpx_io", "cpx_system", "cpx_ap", "cpx_ap"), "CpxAp") is CpxAp
+    assert captured["path"] == "cpx_io.cpx_system.cpx_ap.cpx_ap"
 
 
 def test_resolver_refuses_unapproved_root():

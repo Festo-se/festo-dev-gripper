@@ -13,7 +13,12 @@
                 "component_class": "gripper",
                 "uuid": "0000-000000000-000000-102",
                 "type": "parallel",
-                "positioning": ["discrete", {"positions": 2}],
+                "positioning": [
+                    "discrete",
+                    {
+                        "positions": 2
+                    }
+                ],
                 "control_signal": "digital",
                 "tool_id": 2,
                 "mount_gantry": {
@@ -37,7 +42,7 @@
                 "control_mode": "python",
                 "control_library": "cpx_ap",
                 "control_system": "cpx_system",
-                "control_bus": "cpx_ap_a",
+                "control_bus": "cpx_ap",
                 "control_backend": "tcp/ip",
                 "control_signal_module": {
                     "e8do": "CpxE8Do"
@@ -46,12 +51,34 @@
                     "controller": {
                         "control_library": "cpx_ap",
                         "control_system": "cpx_system",
-                        "control_bus": "cpx_ap_a",
-                        "control_module": {"cpx_ap_a": "CpxApA"},
+                        "control_bus": "cpx_ap",
+                        "control_module": {
+                            "cpx_ap": "CpxAp"
+                        },
                         "ip": "192.168.0.41",
                         "modules": [
-                            {"eep": "CpxEEp"},
-                            {"ap_a": "CpxApA"}
+                            {
+                                "cpx_ap_a_ep_m12": {
+                                    "cpx_ap_a_ep_m12": {
+                                        "module_index": 0
+                                    }
+                                }
+                            },
+                            {
+                                "cpx_ap_a_4iol_m12_variant_2": {
+                                    "cpx_ap_a_4iol_m12_variant_2": {
+                                        "module_index": 1,
+                                        "control_function": "write_channel"
+                                    }
+                                }
+                            },
+                            {
+                                "cpx_ap_a_8do_m8_3p": {
+                                    "cpx_ap_a_8do_m8_3p": {
+                                        "module_index": 2
+                                    }
+                                }
+                            }
                         ]
                     },
                     "gripper_control": {
@@ -59,7 +86,7 @@
                         "passed-by-init": false,
                         "name": "cpx_ap_a",
                         "control_library": "cpx_ap",
-                        "control_module": "CpxApA",
+                        "control_module": "CpxAp",
                         "device_descriptor_file": "descriptors/CPX-AP-A.xml",
                         "device_descriptor_url": "https://festo-repo.local/descriptors/cpx-ap-a/v1.0/CPX-AP-A.xml",
                         "uuid": 2,

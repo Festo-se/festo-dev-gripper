@@ -317,7 +317,8 @@ def load_config(config_path: Union[str, Path], component_name: str | None = None
     warnings.warn(
         "gripper.config_adapter.load_config is deprecated and is planned for removal no earlier than "
         "festo-dev-gripper 0.7.0, after two published releases containing this warning. "
-        "Use GripperConfigAdapter for legacy data translation or Configurator.bootstrap for runtime construction.",
+        "Use GripperConfigAdapter for legacy data translation or Gripper(config=..., component_name=...) "
+        "for runtime construction.",
         DeprecationWarning,
         stacklevel=2,
     )

@@ -12,10 +12,9 @@ Output channels use ``grip=1`` and ``release=0``.
 # Sensor inputs use ``grip=0`` and ``release=1`` on ``CpxE16Di``.
 
 import os
-from pathlib import Path
-from pprint import pprint
 import logging
 
+from configurator import load_consolidated_config
 from gripper.gripper import Gripper
 
 log_level = os.getenv("LOG_LEVEL", "DEBUG").upper()
@@ -24,12 +23,10 @@ logging.basicConfig(level=log_level)
 logging.info("This will now print!")
 logging.debug("This will only print if LOG_LEVEL=DEBUG")
 
-CONFIG_PATH = Path(__file__).parents[1] / "src/gripper/data/gripper-config.json"
-pprint(CONFIG_PATH)
-
 
 def main() -> None:
     """Run safe release, grip, final-release cycle on configured hardware."""
+    config = load_consolidated_config()
 
     def report(label: str, gripper: Gripper) -> None:
         status = gripper.get_status()
@@ -37,7 +34,7 @@ def main() -> None:
             raise RuntimeError(f"Contradictory sensor status after {label}")
         print(f"{label}: {status.get_position()}")
 
-    with Gripper(config=CONFIG_PATH, component_name="gripper_standalone") as gripper:
+    with Gripper(config=config, component_name="gripper_1") as gripper:
         gripper.release()
         report("released", gripper)
         gripper.grip()
