@@ -14,8 +14,7 @@ Output channels use ``grip=1`` and ``release=0``.
 import os
 import logging
 
-from configurator import load_consolidated_config
-from gripper.gripper import Gripper
+from gripper import Gripper, load_example_config
 
 log_level = os.getenv("LOG_LEVEL", "DEBUG").upper()
 logging.basicConfig(level=log_level)
@@ -26,7 +25,7 @@ logging.debug("This will only print if LOG_LEVEL=DEBUG")
 
 def main() -> None:
     """Run safe release, grip, final-release cycle on configured hardware."""
-    config = load_consolidated_config()
+    config = load_example_config()
 
     def report(label: str, gripper: Gripper) -> None:
         status = gripper.get_status()

@@ -15,6 +15,7 @@ from configurator import (
     Registration,
     Registry,
     RuntimeRegistry,
+    SchemaResource,
     SelectionError,
 )
 
@@ -315,6 +316,11 @@ def gripper_registration() -> Registration:
         name="gripper",
         component_type="gripper",
         schema_versions=frozenset({_SUPPORTED_COMPONENT_SPEC_VERSION}),
+        schema_resource=SchemaResource(
+            "urn:festo:gripper:gripper:3.0",
+            "gripper",
+            "data/schemas/gripper-3.0.schema.json",
+        ),
         validator=validate_gripper_view,
         builder=build_gripper_view,
         cleanup=_cleanup_gripper,

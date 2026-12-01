@@ -13,10 +13,9 @@ GRIPPER_CPX_IP=192.168.0.2 python examples/gripper_demo.py
 Public config-backed construction through the `Gripper` class:
 
 ```python
-from configurator import load_consolidated_config
-from gripper.gripper import Gripper
+from gripper import Gripper, load_example_config
 
-with Gripper(config=load_consolidated_config(), component_name="gripper_1") as gripper:
+with Gripper(config=load_example_config(), component_name="gripper_1") as gripper:
     gripper.release()
     print(gripper.get_status().get_position())
     gripper.grip()

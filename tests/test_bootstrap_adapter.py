@@ -2,13 +2,15 @@
 
 import json
 from collections.abc import Mapping
+from dataclasses import replace
+from importlib.resources import files
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from configurator import ComponentView, Configurator, SelectionError
+from configurator import ComponentView, Configurator, Registry, SelectionError, STRICT, ValidationError
 from gripper.bootstrap import (
     _apdd_module_specs,
     _bootstrap_gripper,
@@ -101,7 +103,48 @@ def test_selected_spec_4_view_is_validated():
 
 
 def test_gripper_registration_declares_supported_component_version():
-    assert gripper_registration().schema_versions == frozenset({"3.0"})
+    registration = gripper_registration()
+
+    assert registration.schema_versions == frozenset({"3.0"})
+    assert registration.schema_resource is not None
+    schema_resource = files(registration.schema_resource.package).joinpath(
+        *registration.schema_resource.path.split("/")
+    )
+    assert json.loads(schema_resource.read_text(encoding="utf-8"))["$id"] == registration.schema_resource.schema_id
+
+
+def test_public_example_config_loader_delegates_to_configurator_resource(monkeypatch):
+    import gripper
+
+    expected = {"components": {"gripper_1": {}}}
+    monkeypatch.setattr(gripper, "load_consolidated_config", lambda: expected)
+
+    assert gripper.load_example_config() is expected
+
+
+def test_strict_dispatch_rejects_invalid_gripper_schema_before_builder():
+    built = []
+    registration = replace(
+        gripper_registration(),
+        builder=lambda view: built.append(view.name) or object(),
+    )
+    source = {
+        "spec_version": "4.0",
+        "components": {
+            "gripper_1": {
+                "component_type": "gripper",
+                "component_class": "sensor",
+                "component_spec_version": "3.0",
+            }
+        },
+    }
+
+    with pytest.raises(ValidationError) as error:
+        Configurator.bootstrap(source, "gripper_1", Registry([registration]), validation_mode=STRICT)
+
+    assert error.value.code == "SCHEMA_VALIDATION_FAILED"
+    assert error.value.path == "components.gripper_1.component_class"
+    assert built == []
 
 
 @pytest.mark.parametrize("root_version", ["3.0", "5.0"])
@@ -416,7 +459,6 @@ def test_cpx_ap_controller_uses_apdd_discovery_and_validates_topology(monkeypatc
     monkeypatch.setattr("configurator.kernel.import_module", fake_import)
     source = {
         "spec_version": "4.0",
-        "_remove_me": "this is hallucinatory",
         "component_config": {
             "components": {
                 "gripper_cpx_ap_a": {
