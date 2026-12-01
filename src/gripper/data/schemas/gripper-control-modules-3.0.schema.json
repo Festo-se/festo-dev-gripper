@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:festo:gripper:control-modules:3.0",
+  "title": "Gripper control modules 3.0",
+  "type": "object",
+  "required": ["controller"],
+  "properties": {"controller": {"$ref": "#/$defs/controller"}},
+  "$defs": {
+    "class_mapping": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "apdd_selector_details": {
+      "type": "object",
+      "required": ["module_index"],
+      "properties": {
+        "module_index": {"type": "integer", "minimum": 0},
+        "control_function": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "apdd_module_selector": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "maxProperties": 1,
+        "additionalProperties": {"$ref": "#/$defs/apdd_selector_details"}
+      }
+    },
+    "controller_module_entry": {
+      "oneOf": [
+        {"$ref": "#/$defs/class_mapping"},
+        {"$ref": "#/$defs/apdd_module_selector"}
+      ]
+    },
+    "controller_modules": {
+      "oneOf": [
+        {"type": "array", "items": {"$ref": "#/$defs/controller_module_entry"}},
+        {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {"type": "string", "minLength": 1},
+              {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "additionalProperties": {"$ref": "#/$defs/apdd_selector_details"}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "controller": {
+      "type": "object",
+      "required": ["control_library", "control_system", "control_bus", "control_module"],
+      "properties": {
+        "control_library": {"type": "string", "minLength": 1},
+        "control_system": {"type": "string", "minLength": 1},
+        "control_bus": {"type": "string", "minLength": 1},
+        "control_module": {"$ref": "#/$defs/class_mapping"},
+        "controller": {"$ref": "#/$defs/class_mapping"},
+        "modules": {"$ref": "#/$defs/controller_modules"},
+        "ip": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

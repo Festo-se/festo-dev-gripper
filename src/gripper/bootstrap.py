@@ -320,6 +320,18 @@ def gripper_registration() -> Registration:
             "urn:festo:gripper:gripper:3.0",
             "gripper",
             "data/schemas/gripper-3.0.schema.json",
+            references=(
+                SchemaResource(
+                    "urn:festo:gripper:control-modules:3.0",
+                    "gripper",
+                    "data/schemas/gripper-control-modules-3.0.schema.json",
+                ),
+                SchemaResource(
+                    "urn:festo:gripper:sensor:3.0",
+                    "gripper",
+                    "data/schemas/gripper-sensor-3.0.schema.json",
+                ),
+            ),
         ),
         validator=validate_gripper_view,
         builder=build_gripper_view,

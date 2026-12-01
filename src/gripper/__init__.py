@@ -11,9 +11,9 @@ from gripper.gripper import Gripper, GripperFactoryError, GripperSensor, Gripper
 
 
 def load_example_config():
-	"""Load the packaged consolidated example configuration.
+    """Load the packaged consolidated example configuration.
 
-	Returns:
-		The parsed Configurator-owned consolidated configuration mapping.
-	"""
-	return load_consolidated_config()
+    Returns:
+        The parsed Configurator-owned consolidated configuration mapping.
+    """
+    return load_consolidated_config()

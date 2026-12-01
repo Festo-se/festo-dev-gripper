@@ -1,0 +1,42 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:festo:gripper:sensor:3.0",
+    "title": "Gripper sensor 3.0",
+    "type": "object",
+    "required": [
+        "control_signal_module",
+        "control_signal_channels"
+    ],
+    "properties": {
+        "control_signal_module": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 1,
+            "propertyNames": {
+                "type": "string",
+                "minLength": 1
+            },
+            "additionalProperties": {
+                "type": "string",
+                "minLength": 1
+            }
+        },
+        "control_signal_channels": {
+            "type": "object",
+            "required": [
+                "grip",
+                "release"
+            ],
+            "properties": {
+                "grip": {
+                    "type": "integer"
+                },
+                "release": {
+                    "type": "integer"
+                }
+            },
+            "additionalProperties": true
+        }
+    },
+    "additionalProperties": true
+}

@@ -7,10 +7,10 @@
   "properties": {
     "component_class": {"const": "gripper"},
     "component_spec_version": {"const": "3.0"},
+    "control_modules": {"$ref": "urn:festo:gripper:control-modules:3.0"},
     "control_signal_module": {"type": "object"},
     "control_signal_channels": {"type": "object"},
-    "control_modules": {"type": "object"},
-    "sensor": {"type": "object"}
+    "sensor": {"$ref": "urn:festo:gripper:sensor:3.0"}
   },
   "additionalProperties": true
 }

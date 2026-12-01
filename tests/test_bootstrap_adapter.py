@@ -22,14 +22,10 @@ from gripper.config_adapter import ConfigValidationError, GripperConfigAdapter
 from gripper.gripper import Gripper, GripperFactoryError
 
 
-def _view(
-    data: Mapping[str, Any], root: Mapping[str, Any] | None = None, name: str = "gripper"
-) -> ComponentView:
+def _view(data: Mapping[str, Any], root: Mapping[str, Any] | None = None, name: str = "gripper") -> ComponentView:
     root = root or {"spec_version": "4.0", "components": {name: data, "controller": _controller()}}
     components = cast(Mapping[str, Mapping[str, Any]], root["components"])
-    return ComponentView(
-        name, data.get("component_class", "gripper"), data, root, f"components.{name}", components
-    )
+    return ComponentView(name, data.get("component_class", "gripper"), data, root, f"components.{name}", components)
 
 
 def _controller():
@@ -70,7 +66,7 @@ def _factory_source(ip=None):
                 "control_signal_module": {"e8do": "CpxE8Do"},
                 "control_signal_channels": {"grip": 1, "release": 0},
             },
-        }
+        },
     }
 
 
@@ -111,6 +107,10 @@ def test_gripper_registration_declares_supported_component_version():
         *registration.schema_resource.path.split("/")
     )
     assert json.loads(schema_resource.read_text(encoding="utf-8"))["$id"] == registration.schema_resource.schema_id
+    references = {resource.schema_id: resource for resource in registration.schema_resource.references}
+    sensor_resource = references["urn:festo:gripper:sensor:3.0"]
+    sensor_schema_path = files(sensor_resource.package).joinpath(*sensor_resource.path.split("/"))
+    assert json.loads(sensor_schema_path.read_text(encoding="utf-8"))["$id"] == sensor_resource.schema_id
 
 
 def test_public_example_config_loader_delegates_to_configurator_resource(monkeypatch):
@@ -145,6 +145,135 @@ def test_strict_dispatch_rejects_invalid_gripper_schema_before_builder():
     assert error.value.code == "SCHEMA_VALIDATION_FAILED"
     assert error.value.path == "components.gripper_1.component_class"
     assert built == []
+
+
+def test_strict_dispatch_accepts_valid_sensor_schema_and_extension_fields():
+    component = _component(
+        sensor={
+            "type": "switch",
+            "control_signal_module": {"e16di": "CpxE16Di"},
+            "control_signal_channels": {"grip": 0, "release": 1, "status": 2},
+            "commissioning_note": "verified",
+        }
+    )
+    built = []
+    registration = replace(
+        gripper_registration(),
+        builder=lambda view: built.append(view.name) or object(),
+        cleanup=None,
+    )
+
+    result = Configurator.bootstrap(
+        {"spec_version": "4.0", "components": {"gripper_1": component}},
+        "gripper_1",
+        Registry([registration]),
+        validation_mode=STRICT,
+    )
+
+    assert built == ["gripper_1"]
+    result.close()
+
+
+@pytest.mark.parametrize(
+    "sensor",
+    [
+        {"control_signal_module": {"e16di": "CpxE16Di"}},
+        {"control_signal_channels": {"grip": 0, "release": 1}},
+        {
+            "control_signal_module": {"e16di": "CpxE16Di"},
+            "control_signal_channels": {"grip": 0},
+        },
+        {
+            "control_signal_module": {},
+            "control_signal_channels": {"grip": 0, "release": 1},
+        },
+        {
+            "control_signal_module": {"e16di": 16},
+            "control_signal_channels": {"grip": 0, "release": 1},
+        },
+        {
+            "control_signal_module": {"e16di": "CpxE16Di"},
+            "control_signal_channels": {"grip": 0, "release": "1"},
+        },
+    ],
+)
+def test_strict_dispatch_rejects_invalid_sensor_schema_before_builder(sensor):
+    component = _component(sensor=sensor)
+    built = []
+    registration = replace(
+        gripper_registration(),
+        builder=lambda view: built.append(view.name) or object(),
+        cleanup=None,
+    )
+
+    with pytest.raises(ValidationError) as error:
+        Configurator.bootstrap(
+            {"spec_version": "4.0", "components": {"gripper_1": component}},
+            "gripper_1",
+            Registry([registration]),
+            validation_mode=STRICT,
+        )
+
+    assert error.value.code == "SCHEMA_VALIDATION_FAILED"
+    assert error.value.path is not None and error.value.path.startswith("components.gripper_1.sensor")
+    assert built == []
+
+
+@pytest.mark.parametrize("invalid_shape", ["cpx_e_class", "cpx_ap_index"])
+def test_strict_dispatch_rejects_invalid_nested_controller_schema_before_builder(invalid_shape):
+    component = _component()
+    controller = component["control_modules"]["controller"]
+    if invalid_shape == "cpx_e_class":
+        controller["control_module"] = {"cpx_e": 3}
+    else:
+        controller["control_bus"] = "cpx_ap"
+        controller["control_module"] = {"cpx_ap": "CpxAp"}
+        controller["modules"] = [{"module_example": {"module_example": {"module_index": "7"}}}]
+    built = []
+    registration = replace(
+        gripper_registration(),
+        builder=lambda view: built.append(view.name) or object(),
+        cleanup=None,
+    )
+
+    with pytest.raises(ValidationError) as error:
+        Configurator.bootstrap(
+            {"spec_version": "4.0", "components": {"gripper_1": component}},
+            "gripper_1",
+            Registry([registration]),
+            validation_mode=STRICT,
+        )
+
+    assert error.value.code == "SCHEMA_VALIDATION_FAILED"
+    assert error.value.path is not None and "control_modules" in error.value.path
+    assert built == []
+
+
+def test_strict_dispatch_accepts_arbitrary_cpx_ap_controller_selectors_before_builder():
+    component = _component()
+    controller = component["control_modules"]["controller"]
+    controller["control_bus"] = "cpx_ap"
+    controller["control_module"] = {"cpx_ap": "CpxAp"}
+    controller["modules"] = [
+        {"commissioned_input": {"commissioned_input": {"module_index": 4}}},
+        {"commissioned_output": {"commissioned_output": {"module_index": 19}}},
+    ]
+    built = []
+    registration = replace(
+        gripper_registration(),
+        builder=lambda view: built.append(view.name) or object(),
+        cleanup=None,
+    )
+
+    result = Configurator.bootstrap(
+        {"spec_version": "4.0", "components": {"gripper_1": component}},
+        "gripper_1",
+        Registry([registration]),
+        validation_mode=STRICT,
+    )
+
+    assert built == ["gripper_1"]
+    result.close()
 
 
 @pytest.mark.parametrize("root_version", ["3.0", "5.0"])
@@ -226,6 +355,12 @@ def test_cpx_ap_a_profile_declares_the_example_apdd_topology():
         {"control_signal_channels": {"grip": 1, "release": 1}},
         {"control_signal_module": {"e8do": "CpxE8Do", "other": "CpxE8Do"}},
         {"sensor": {"control_signal_module": {}, "control_signal_channels": {"grip": 0, "release": 1}}},
+        {
+            "sensor": {
+                "control_signal_module": {"e16di": "CpxE16Di"},
+                "control_signal_channels": {"grip": 0, "release": 0},
+            }
+        },
     ],
 )
 def test_selected_view_rejects_unsafe_mappings_and_channels(change):
@@ -320,6 +455,7 @@ def test_named_selection_is_forwarded_to_bootstrap(monkeypatch):
 
 def test_gripper_constructor_builds_selected_component_with_real_provider(monkeypatch):
     """Instantiate a named gripper through the public class constructor."""
+
     class CpxE8Do:
         name = "e8do"
 
@@ -362,7 +498,7 @@ def test_gripper_constructor_builds_selected_component_with_real_provider(monkey
             "controller": _controller(),
             "first": _component(control_signal_channels={"grip": 1, "release": 0}),
             "second": _component(control_signal_channels={"grip": 3, "release": 2}),
-        }
+        },
     }
 
     gripper = Gripper(config=source, component_name="second")
@@ -411,7 +547,7 @@ def test_bootstrap_path_does_not_use_legacy_file_loading(monkeypatch, tmp_path):
                 "control_signal_channels": {"grip": 1, "release": 0},
                 "control_signal_module": {"e8do": "CpxE8Do"},
             },
-        }
+        },
     }
     path = Path(tmp_path) / "gripper.json"
     path.write_text(json.dumps(source))
