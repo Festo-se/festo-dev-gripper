@@ -98,6 +98,23 @@ def test_selected_spec_4_view_is_validated():
     validate_gripper_view(view)
 
 
+def test_strict_gripper_validation_rejects_mount_axis_outside_referenced_gantry():
+    component = _component(
+        mount_gantry={"name": "gantry_1"},
+        mount_axis={"name": "missing_axis"},
+    )
+    root = {
+        "spec_version": "4.0",
+        "components": {
+            "gripper": component,
+            "gantry_1": {"component_class": "gantry", "axes": {"Z": {}}},
+        },
+    }
+
+    with pytest.raises(ConfigValidationError, match="not present on gantry"):
+        validate_gripper_view(_view(component, root), mode=STRICT)
+
+
 def test_gripper_registration_declares_supported_component_version():
     registration = gripper_registration()
 

@@ -17,6 +17,7 @@ from configurator import (
     RuntimeRegistry,
     SchemaResource,
     SelectionError,
+    ValidationMode,
 )
 
 from gripper.config_adapter import ConfigValidationError
@@ -149,7 +150,37 @@ def _validate_controller_ip(controller: Mapping[str, Any]) -> None:
         raise ConfigValidationError("controller.ip must be a non-empty string")
 
 
-def validate_gripper_view(view: ComponentView, **_: Any) -> None:
+def _validate_gripper_mount_reference(view: ComponentView) -> None:
+    """Validate an optional Gripper mount against the source gantry axes."""
+    mount_gantry = view.get("mount_gantry")
+    if mount_gantry is None:
+        return
+    if not isinstance(mount_gantry, Mapping) or not isinstance(mount_gantry.get("name"), str):
+        raise ConfigValidationError("mount_gantry must contain a non-empty string name")
+
+    gantry_name = mount_gantry["name"]
+    if not gantry_name:
+        raise ConfigValidationError("mount_gantry must contain a non-empty string name")
+    gantry = view.relationship(gantry_name)
+    if gantry is None:
+        raise ConfigValidationError(f"Gripper references missing gantry {gantry_name!r}")
+    if gantry.component_type != "gantry":
+        raise ConfigValidationError(f"Gripper mount_gantry {gantry_name!r} is not a gantry")
+
+    mount_axis = view.get("mount_axis")
+    if mount_axis is None:
+        return
+    axis_name = mount_axis.get("name") if isinstance(mount_axis, Mapping) else mount_axis
+    if not isinstance(axis_name, str) or not axis_name:
+        raise ConfigValidationError("mount_axis must contain a non-empty string name")
+    axes = gantry.get("axes")
+    if not isinstance(axes, Mapping):
+        raise ConfigValidationError(f"Referenced gantry {gantry_name!r} must contain an axes mapping")
+    if axis_name not in axes:
+        raise ConfigValidationError(f"Configured mount axis {axis_name!r} is not present on gantry {gantry_name!r}")
+
+
+def validate_gripper_view(view: ComponentView, *, mode: ValidationMode = ValidationMode.COMPAT, **_: Any) -> None:
     """Validate Spec 4.0 gripper data after configurator selection."""
     data = view.data
     root_version = view.root.get("spec_version")
@@ -169,6 +200,8 @@ def validate_gripper_view(view: ComponentView, **_: Any) -> None:
     _validate_controller_mapping({"controller": controller})
     _controller_base(controller)
     _single_mapping(controller.get("control_module"), "control_module")
+    if mode is ValidationMode.STRICT:
+        _validate_gripper_mount_reference(view)
 
 
 def _controller_base(controller: Mapping[str, Any]) -> tuple[str, str]:
