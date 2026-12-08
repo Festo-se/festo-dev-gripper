@@ -1,13 +1,24 @@
 # SPDX-FileCopyrightText: 2026 Festo SE & Co. KG
 # SPDX-License-Identifier: MIT
 
-"""Basic CPX-E gripper demo.
+"""One bounded CPX-E gripper demo cycle.
 
-Run only with a safe, connected gripper::
+Construction connects to the configured controller and the demo writes output
+channels. The packaged controller address and channel assignments are
+illustrative, not commissioned values. IP precedence is explicit
+``ip_address`` argument, ``GRIPPER_CPX_IP``, configured controller IP, then
+the library default. In PowerShell, replace the placeholder with the
+commissioned address before running. Direct invocation connects to the
+controller and writes output channels::
 
-    GRIPPER_CPX_IP=192.168.0.2 python examples/gripper_demo.py
+    $env:GRIPPER_CPX_IP = "<commissioned-controller-ip>"
+    uv run python examples/gripper_demo.py
 
-Output channels use ``grip=1`` and ``release=0``.
+The demo performs one release-grip-release cycle. Sensor status is read after
+each action; a contradictory reading aborts the remaining cycle. This
+post-action feedback is not a pre-action or safety-rated interlock and cannot
+prevent the first action. Output channel assignments must be verified for the
+target gripper.
 """
 # Sensor inputs use ``grip=0`` and ``release=1`` on ``CpxE16Di``.
 
@@ -16,15 +27,14 @@ import logging
 
 from gripper import Gripper, load_example_config
 
-log_level = os.getenv("LOG_LEVEL", "DEBUG").upper()
-logging.basicConfig(level=log_level)
-
-logging.info("This will now print!")
-logging.debug("This will only print if LOG_LEVEL=DEBUG")
-
 
 def main() -> None:
-    """Run safe release, grip, final-release cycle on configured hardware."""
+    """Run one bounded release-grip-release cycle on configured hardware."""
+    log_level = os.getenv("LOG_LEVEL", "DEBUG").upper()
+    logging.basicConfig(level=log_level)
+    logging.info("This will now print!")
+    logging.debug("This will only print if LOG_LEVEL=DEBUG")
+
     config = load_example_config()
 
     def report(label: str, gripper: Gripper) -> None:
@@ -34,26 +44,6 @@ def main() -> None:
         print(f"{label}: {status.get_position()}")
 
     with Gripper(config=config, component_name="gripper_1") as gripper:
-        gripper.release()
-        report("released", gripper)
-        gripper.grip()
-        report("gripped", gripper)
-        gripper.release()
-        report("released", gripper)
-        gripper.grip()
-        report("gripped", gripper)
-        gripper.release()
-        report("released", gripper)
-        gripper.grip()
-        report("gripped", gripper)
-        gripper.release()
-        report("released", gripper)
-        gripper.grip()
-        report("gripped", gripper)
-        gripper.release()
-        report("released", gripper)
-        gripper.grip()
-        report("gripped", gripper)
         gripper.release()
         report("released", gripper)
         gripper.grip()
